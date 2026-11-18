@@ -19,6 +19,14 @@ $('#venues-page').after(poster);const d=document.createElement('dialog');d.id='e
 const btn=document.createElement('button');btn.className='button subtle';btn.id='export-enriched-top';btn.textContent='↓ Enriched Excel';$('#archive-page .section-bar').append(btn);
 }
 injectFeatures();
+// Keep returning tabs usable when their cached HTML predates the import wizard.
+if(!$('#short-year-base')){
+  const options=document.createElement('div');options.className='inference-options';options.innerHTML='<label>Two-digit years<select id="short-year-base"><option value="2000">04 → 2004, 14 → 2014 (2000–2099)</option><option value="1900">84 → 1984, 99 → 1999 (1900–1999)</option></select></label><label>Ambiguous numeric dates<select id="numeric-order"><option value="DMY">Day / month / year</option><option value="MDY">Month / day / year</option></select></label>';$('#column-fields').after(options);
+  $('#confirm-import').textContent='Infer venue & dates → Review table';
+  $('#import-form > p').textContent='Upload your current spreadsheet as it is. Combined location and date descriptions are split into suggested fields, then shown in a table for review.';
+  $('#archive-page thead tr').innerHTML='<th>Artist</th><th>Original location / date</th><th>Venue / event</th><th>City</th><th>When</th><th>Precision</th><th>Review status</th><th>Times seen</th>';
+}
+if(!document.querySelector('link[href^="review.css"]')){const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href='review.css?v=2';document.head.append(stylesheet);}
 const reviewUI=createReview({onExport:enrichedExport});
 const reviewButton=document.createElement('button');reviewButton.id='review-imported';reviewButton.className='button subtle';reviewButton.textContent='Review venue & dates';$('#archive-page .section-bar').append(reviewButton);
 reviewButton.onclick=()=>{const rows=state.rows.map((r,i)=>{if(r.reviewStatus)return r;const locationHeader=state.headers.find(h=>/^(location|where|locationanddate)$/i.test(key(h)));const combined=r.original?.[locationHeader]||'';return {...r,...(combined?inferLocation(combined):{}),combined,sourceRow:r.sourceRow||i+2,original:r.original,reviewGroup:r.reviewGroup||JSON.stringify([combined,r.venue,r.city,r.date,r.month,r.year])};});reviewUI.open({...state,rows},{saved:true,onCommit:draft=>{state=draft;save();populateFilters();clearFilters();toast('Venue and date clarifications saved.');}});};
