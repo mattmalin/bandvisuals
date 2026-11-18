@@ -15,3 +15,12 @@ Enriched Excel export preserves original imported column values and appends Enco
 Sample concert history and audience/genre metadata are illustrative and clearly labelled; no Last.fm calls are made for the demo.
 
 Spreadsheet parsing: vendored SheetJS CE 0.20.3 from the official cdn.sheetjs.com distribution (Apache 2.0). Fonts: Google Fonts (DM Sans, Space Grotesk, Barlow Condensed), with local fallbacks. Browser network access is only needed for optional fonts and artist enrichment; parsing is local.
+
+
+## Combined location and date imports
+
+A Location column can contain artist prefixes, venues, festivals and dates together. The mapper recognises this as **Combined location & date**. Select a century for two-digit years and a numeric date order before inference. Dedicated venue/city/date-part columns override matching inferred fields.
+
+The review table groups identical descriptions (and identical mapped overrides), retaining one archive row per artist performance. It separates venue, event, city, day, month and year. Only complete dates populate Date seen; month-only and year-only observations keep their actual precision. Festival dates and physical sites are not invented. Venue/city suggestions are a local name dictionary, not authoritative geocoding.
+
+Select an event to answer its specific questions. Confirm details, explicitly keep unknown fields, or keep unanswered questions flagged for later. Export is available before import. Reopen review at any time through **Gig archive → Review venue & dates**. The enriched Excel workbook retains original columns and comments, appends date precision, review status, inference notes and open questions, and retains nonimportable nonempty rows in a separate sheet. Completely empty rows are ignored.
