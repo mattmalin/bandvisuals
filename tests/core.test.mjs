@@ -1,0 +1,8 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {parseCSV,normalizeRows,aggregate,venueGroups,csv} from '../dist/core.mjs';
+test('CSV handles quoted commas, newlines, escaped quotes and BOM',()=>{assert.deepEqual(parseCSV('\uFEFFArtist,Venue\r\n"Earth, Wind & Fire","A ""great""\nvenue"'),[['Artist','Venue'],['Earth, Wind & Fire','A "great"\nvenue']]);assert.throws(()=>parseCSV('a,b\n"bad'),/unclosed/);});
+test('TSV and semicolon exports are accepted',()=>{assert.deepEqual(parseCSV('Artist\tVenue\nFoals\tRoundhouse'),[['Artist','Venue'],['Foals','Roundhouse']]);assert.deepEqual(parseCSV('Artist;Venue\nFoals;Roundhouse'),[['Artist','Venue'],['Foals','Roundhouse']]);});
+test('mapping preserves performances and sums optional counts',()=>{const {rows,skipped}=normalizeRows([[' Foals ','Roundhouse','London','2015','2'],['FOALS','Brixton','London','2016','3'],['','','','',''],['Bad','Venue','City','last year','1'],['Bad count','Venue','City','2020','-1']],{artist:0,venue:1,city:2,year:3,count:4});assert.equal(skipped,3);assert.equal(rows.length,2);assert.equal(aggregate(rows)[0].count,5);});
+test('venue spelling groups stay separated by city',()=>{const rows=[{venue:'O2 Academy',city:'Leeds',count:1},{venue:'O2-Academy',city:'Leeds',count:1},{venue:'O2 Academy',city:'Bristol',count:1}];const groups=venueGroups(rows);assert.equal(groups.length,2);assert.equal(groups[0].aliases.size,2);});
+test('CSV export quotes data and neutralizes spreadsheet formulas',()=>{const value=csv([{artist:'=HYPERLINK("bad")',venue:'A, B',count:1}]);assert.match(value,/'=HYPERLINK/);assert.match(value,/"A, B"/);});
