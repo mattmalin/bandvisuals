@@ -97,7 +97,9 @@ export function inferLocation(value,{shortYearBase=2000,numericOrder='DMY'}={}){
   return {combined:raw,venue,city,event,...dateFields({year,month,day}),reviewStatus:questions.length?'needs review':'inferred',questions,parseNotes:notes.join(' '),reviewNote:''};
 }
 
-export function prepareImport(table,map,{headerIndex=0,shortYearBase=2000,numericOrder='DMY'}={}){
+export function prepareImport(table,map,{headerIndex=0,shortYearBase=2000,numericOrder='DMY',restoreSaved=true}={}){
+  const restored=restoreSaved?restoreEnriched(table,{headerIndex}):null;
+  if(restored)return restored;
   const used=new Set();const headers=(table[headerIndex]||[]).map((v,i)=>{const base=String(v||'Column '+(i+1));let h=base,n=2;while(used.has(h))h=base+' ('+n+++')';used.add(h);return h;});
   const rows=[],excluded=[];let blanks=0;
   for(let i=headerIndex+1;i<table.length;i++){
@@ -130,8 +132,59 @@ export function applyReview(rows,group,values,{unknown=false}={}){
 export function displayDate(r){if(!r.year)return 'Date unknown';return [r.day,r.month?(months[+r.month-1]||r.month):'',r.year].filter(Boolean).join(' ');}
 
 export function exportData(snapshot){
-  const headers=[...snapshot.headers];const fields=['Artist (normalized)','Location (original)','Venue (canonical)','Event / festival','City (canonical)','Day seen','Month seen','Year seen','Date seen','Date precision','Venue/date review status','Inference notes','Review note','Open questions','Source row','Times seen','Last.fm artist','Last.fm listeners','Last.fm play count','Genres / tags','Metadata source','Artist URL','MusicBrainz ID','Metadata fetched at','Match status'];
+  const headers=[...snapshot.headers];const fields=enrichedFields;
   const added=fields.map(f=>{let h='Encore · '+f;while(headers.includes(h))h+=' (enriched)';headers.push(h);return h;});
-  const rows=snapshot.rows.map(r=>{const m=snapshot.meta?.[artistKey(r.artist)],excluded=m?.status==='excluded';const values=[r.artist,r.combined||'',r.venue,r.event||'',r.city,r.day?+r.day:'',r.month?+r.month:'',r.year?+r.year:'',r.date||'',r.datePrecision||(r.year?r.month?'month':'year':'unknown'),r.reviewStatus||'not reviewed',r.parseNotes||'',r.reviewNote||'',(r.questions||[]).join(' '),r.sourceRow??'',r.count,m?.name||'',excluded?'':m?.listeners??'',excluded?'':m?.playcount??'',excluded?'':m?.genres?.join('; ')||'',m?.source||'',m?.url||'',m?.mbid||'',m?.fetchedAt||'',m?.status||'not fetched'];const out={...r.original};added.forEach((h,i)=>out[h]=values[i]);return out;});
+  const rows=snapshot.rows.map(r=>{const m=snapshot.meta?.[artistKey(r.artist)],excluded=m?.status==='excluded';const values=[r.artist,r.combined||'',r.venue,r.event||'',r.city,r.day?+r.day:'',r.month?+r.month:'',r.year?+r.year:'',r.date||'',r.datePrecision||(r.year?r.month?'month':'year':'unknown'),r.reviewStatus||'not reviewed',r.parseNotes||'',r.reviewNote||'',(r.questions||[]).join(' '),r.sourceRow??'',r.count,m?.name||'',excluded?'':m?.listeners??'',excluded?'':m?.playcount??'',excluded?'':m?.genres?.join('; ')||'',m?.source||'',m?.url||'',m?.mbid||'',m?.fetchedAt||'',m?.status||'not fetched',JSON.stringify(r.questions||[])];const out={...r.original};added.forEach((h,i)=>out[h]=values[i]);return out;});
   return {headers,rows,excluded:snapshot.excluded||[]};
+}
+
+// Recognise both the original artist-data export and the later venue/date export.
+// The rightmost copy wins for old workbooks exported repeatedly with suffixes.
+const enrichedFields=['Artist (normalized)','Location (original)','Venue (canonical)','Event / festival','City (canonical)','Day seen','Month seen','Year seen','Date seen','Date precision','Venue/date review status','Inference notes','Review note','Open questions','Source row','Times seen','Last.fm artist','Last.fm listeners','Last.fm play count','Genres / tags','Metadata source','Artist URL','MusicBrainz ID','Metadata fetched at','Match status','Open questions (JSON)'];
+const fieldKey=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+const knownFields=new Map(enrichedFields.map(f=>[fieldKey(f),f]));
+export function enrichedColumns(header){const fields=new Map();header.forEach((h,i)=>{const text=String(h??'').trim();if(!/^Encore\s*[·•:.]/i.test(text))return;const name=text.replace(/^Encore\s*[·•:.]\s*/i,'').replace(/(?:\s*\(enriched\))+$/i,'');const field=knownFields.get(fieldKey(name));if(field)fields.set(field,i);});return fields;}
+export function restoreEnriched(table,{headerIndex=0}={}){
+  const header=table[headerIndex]||[],columns=enrichedColumns(header);
+  if(!columns.has('Artist (normalized)')||!['Venue (canonical)','Last.fm listeners','Venue/date review status'].some(f=>columns.has(f)))return null;
+  const originalIndices=header.map((h,i)=>i).filter(i=>!/^Encore\s*[·•:.]/i.test(String(header[i]))||!knownFields.has(fieldKey(String(header[i]).replace(/^Encore\s*[·•:.]\s*/i,'').replace(/(?:\s*\(enriched\))+$/i,''))));
+  const used=new Set();const headers=originalIndices.map(i=>{const base=String(header[i]||'Column '+(i+1));let name=base,n=2;while(used.has(name))name=base+' ('+n+++')';used.add(name);return name;});
+  const rows=[],excluded=[],meta={},warnings=[];let blanks=0;
+  for(let i=headerIndex+1;i<table.length;i++){
+    const raw=table[i];if(!raw.some(v=>String(v??'').trim())){blanks++;continue;}
+    const value=f=>columns.has(f)?raw[columns.get(f)]??'':'';
+    const text=f=>String(value(f)).trim();
+    const original=Object.fromEntries(headers.map((h,j)=>[h,raw[originalIndices[j]]??'']));
+    const sourceRow=/^\d+$/.test(text('Source row'))?Number(text('Source row')):i+1;
+    if(![...columns.keys()].some(f=>text(f))){
+      // A new plain row appended to an enriched workbook still gets normal inference.
+      const patterns={artist:/^(artist|band|act|performer|artistname|bandname|artists)$/,combined:/^(location|locationdate|locationanddate|where|wherewhen|gigdetails|eventdetails)$/,venue:/^(venue|venuename)$/,city:/^(city|town|citytown)$/,year:/^year/,month:/^month/,day:/^day/,date:/^(date|gigdate|showdate|performancedate)$/,count:/^(count|times|timesseen|appearances|numberoftimesseen)$/};
+      const map=Object.fromEntries(Object.entries(patterns).map(([f,re])=>[f,headers.findIndex(h=>re.test(fieldKey(h)))]));
+      const fresh=prepareImport([headers,originalIndices.map(j=>raw[j]??'')],map,{restoreSaved:false});
+      fresh.rows.forEach(r=>rows.push({...r,sourceRow}));fresh.excluded.forEach(r=>excluded.push({...r,sourceRow}));continue;
+    }
+    const artist=text('Artist (normalized)')||String(original[headers.find(h=>/^(artist|band|act|performer)$/i.test(h))]||'').trim();
+    const count=text('Times seen')?Number(text('Times seen')):1;
+    if(!artist||!Number.isSafeInteger(count)||count<1||count>100000){excluded.push({original,sourceRow,reason:!artist?'No artist supplied':'Invalid performance count'});continue;}
+    const combined=columns.has('Location (original)')?text('Location (original)'):String(original[headers.find(h=>/^(location|locationdate|locationanddate)$/i.test(fieldKey(h)))]||'');
+    let year=text('Year seen'),month=text('Month seen'),day=text('Day seen');
+    const savedDate=value('Date seen');const iso=savedDate instanceof Date?savedDate.toISOString().slice(0,10):String(savedDate).trim();const dateMatch=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    if(dateMatch){if(!columns.has('Year seen'))year=dateMatch[1];if(!columns.has('Month seen'))month=String(+dateMatch[2]);if(!columns.has('Day seen'))day=String(+dateMatch[3]);}
+    if(month&&!/^\d+$/.test(month)){const index=months.findIndex(m=>m.slice(0,3).toLowerCase()===month.slice(0,3).toLowerCase());if(index>=0)month=String(index+1);}
+    const precision=text('Date precision');if(precision==='unknown'){year='';month='';day='';}else if(precision==='year'){month='';day='';}else if(precision==='month')day='';
+    let questions=[];try{const parsed=JSON.parse(text('Open questions (JSON)'));if(Array.isArray(parsed)&&parsed.every(q=>typeof q==='string'))questions=parsed;}catch{}
+    if(!questions.length&&text('Open questions'))questions=[text('Open questions')];
+    let reviewStatus=text('Venue/date review status')||'needs review';
+    if(reviewStatus==='not reviewed'){reviewStatus='needs review';}
+    if(reviewStatus==='needs review'&&!questions.length)questions.push('Please check the saved venue, city and date fields for this entry.');
+    if(!validDateParts({year,month,day})){questions.push('A saved date field is invalid. Please correct it.');reviewStatus='needs review';warnings.push(`Row ${i+1}: invalid saved date.`);if(!/^\d{4}$/.test(year))year='';if(!/^\d{1,2}$/.test(month)||+month<1||+month>12)month='';day='';}
+    // Explicit blanks in exports are deliberate unknowns. Never re-infer them.
+    const parts=dateFields({year,month,day});const row={artist,count,combined,venue:text('Venue (canonical)'),event:text('Event / festival'),city:text('City (canonical)'),...parts,reviewStatus,parseNotes:text('Inference notes'),reviewNote:text('Review note'),questions,sourceRow,original};
+    row.reviewGroup=JSON.stringify([combined,row.venue,row.event,row.city,parts,reviewStatus,questions,row.reviewNote]);rows.push(row);
+    const status=text('Match status'),source=text('Metadata source');
+    const number=f=>{const t=text(f).replace(/[,\s]/g,'');if(!t)return null;const n=Number(t);if(Number.isSafeInteger(n)&&n>=0)return n;warnings.push(`Row ${i+1}: invalid ${f}.`);return null;};
+    const listeners=number('Last.fm listeners'),playcount=number('Last.fm play count'),genres=text('Genres / tags').split(';').map(t=>t.trim()).filter(Boolean);
+    if((status&&status!=='not fetched')||source||listeners!==null||playcount!==null||genres.length){const m={name:text('Last.fm artist'),listeners,playcount,genres,source:source||'Imported export',url:text('Artist URL'),mbid:text('MusicBrainz ID'),fetchedAt:text('Metadata fetched at'),status:status&&status!=='not fetched'?status:'unreviewed'};const k=artistKey(artist),old=meta[k];if(!old||((Date.parse(m.fetchedAt)||0)>=(Date.parse(old.fetchedAt)||0)))meta[k]=m;}
+  }
+  return {rows,headers,excluded,meta,blanks,restored:true,restoreSummary:{rows:rows.length,artists:Object.keys(meta).length,warnings:[...new Set(warnings)]}};
 }

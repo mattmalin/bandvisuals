@@ -1,4 +1,4 @@
-import {reviewGroups,applyReview,displayDate,months} from './inference.mjs';
+import {reviewGroups,applyReview,displayDate,months} from './inference.mjs?v=3';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 export function createReview({onExport}){
