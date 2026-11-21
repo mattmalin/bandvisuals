@@ -12,9 +12,11 @@ test('full dates distinguish a day from a short year',()=>{
   const short=inferLocation('The O2 Nov 14');assert.equal(short.year,'2014');assert.equal(short.day,'');assert.match(short.parseNotes,/month\/year/);
   assert.equal(inferLocation('Wembley Arena Dec 84',{shortYearBase:1900}).year,'1984');
 });
-test('year-only festivals do not acquire invented venues, months or exact dates',()=>{
-  const r=inferLocation('Reading 2010');assert.equal(r.event,'Reading Festival');assert.equal(r.year,'2010');assert.equal(r.month,'');assert.equal(r.venue,'');assert.equal(r.datePrecision,'year');assert.equal(r.reviewStatus,'needs review');
-  const b=inferLocation('Benicassim 2019');assert.equal(b.event,'Benicàssim Festival');
+test('festival title rules infer the requested venue and month without inventing a day',()=>{
+  for(const title of ['Reading 2010','Reading 10','Reading Festival 2010']){const r=inferLocation(title);assert.equal(r.event,'Reading Festival');assert.equal(r.venue,'Reading Festival');assert.equal(r.year,'2010');assert.equal(r.month,'8');assert.equal(r.day,'');assert.equal(r.date,'');assert.equal(r.datePrecision,'month');assert.equal(r.reviewStatus,'inferred');}
+  for(const title of ['Benicassim 2019','Benicasim 19','Benicàssim Festival 2019']){const b=inferLocation(title);assert.equal(b.event,'Benicasim Festival');assert.equal(b.venue,'Benicasim Festival');assert.equal(b.month,'7');assert.equal(b.year,'2019');assert.equal(b.day,'');}
+  assert.equal(inferLocation('Reading 99',{shortYearBase:1900}).year,'1999');
+  assert.equal(inferLocation('Rock im Park 2010').month,'');
 });
 test('venue aliases combine but different rooms remain separate',()=>{
   assert.equal(inferLocation('Band, o2 Arena Oct 2023').venue,inferLocation('Band, The O2 Oct 2023').venue);

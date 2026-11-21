@@ -59,6 +59,7 @@ export function inferLocation(value,{shortYearBase=2000,numericOrder='DMY'}={}){
   const raw=clean(value),notes=[],questions=[];let rest=raw,year='',month='',day='';
   const explicitYears=[...raw.matchAll(/\b(?:19|20)\d{2}\b/g)].map(m=>m[0]);
   const distinctYears=[...new Set(explicitYears)];
+  const festivalTitle=/^(Reading(?: Festival)?|Beni[cç][aà]ss?im(?: Festival)?)\s*[-,]?\s*(\d{4}|\d{2})$/i.exec(raw);
   if(distinctYears.length>1)questions.push('Several years are mentioned. Which year did you attend?');
   // Parse full dates before month/year so "Nov 14 2026" cannot become 2014.
   const iso=/\b((?:19|20)\d{2})-(\d{1,2})-(\d{1,2})\b/.exec(rest);
@@ -74,6 +75,7 @@ export function inferLocation(value,{shortYearBase=2000,numericOrder='DMY'}={}){
   else if(before){day=before[1];month=monthNo(before[2]);year=before[3];match=before;}
   else if(my){month=monthNo(my[1]);year=my[2];if(year.length===2){year=String(shortYearBase+ +year);notes.push(`“${my[0]}” interpreted as month/year (${months[+month-1]} ${year}), not a day of the month.`);}match=my;}
   else if(distinctYears.length===1){year=distinctYears[0];match=/(?<!\d)(?:19|20)\d{2}(?!\d)/.exec(rest);}
+  else if(festivalTitle){year=festivalTitle[2];if(year.length===2){year=String(shortYearBase+ +year);notes.push(`Two-digit festival year expanded using ${shortYearBase}–${shortYearBase+99}.`);}match=/\d{2,4}$/.exec(rest);}
   if(match)rest=clean(rest.slice(0,match.index)+' '+rest.slice(match.index+match[0].length));
   if(distinctYears.length>1){year='';month='';day='';}
   if(!validDateParts({year,month,day})){questions.push('The date is not a valid calendar date. What is the correct date?');day='';if(+month<1||+month>12)month='';}
@@ -87,6 +89,7 @@ export function inferLocation(value,{shortYearBase=2000,numericOrder='DMY'}={}){
   const explicitCity=/\b(London|Brighton|Nagoya|Yokohama|Tokyo|Seoul|Ilfracombe|Kurashiki|Manchester|Glasgow|Leeds|Bristol|Sheffield|Nottingham)\b/i.exec(rest);
   if(explicitCity){city=explicitCity[1][0].toUpperCase()+explicitCity[1].slice(1).toLowerCase();notes.push('City appears in the original description.');}
   if(event==='British Summer Time'&&/Hyde Park/i.test(rest)){venue='Hyde Park';city='London';notes.push('Hyde Park is named in the description; London is a suggestion.');}
+  if(festivalTitle){const reading=/^Reading/i.test(festivalTitle[1]);venue=event=reading?'Reading Festival':'Benicasim Festival';city=reading?'Reading':'Benicàssim';if(!month)month=reading?'8':'7';notes.push(`Festival name used as venue; ${reading?'August':'July'} inferred from your festival import rule. No exact day assumed.`);}
   // Keep uncertain residual text as an event description, never assert it is a venue.
   if(!venue&&!event&&rest){event=rest;notes.push('Remaining text retained as an unverified event description.');}
   if(!venue)questions.push(event?`Which physical venue hosted “${event}”? Leave it unknown if you only remember the event.`:'What was the venue?');
@@ -132,10 +135,17 @@ export function applyReview(rows,group,values,{unknown=false}={}){
 export function displayDate(r){if(!r.year)return 'Date unknown';return [r.day,r.month?(months[+r.month-1]||r.month):'',r.year].filter(Boolean).join(' ');}
 
 export function exportData(snapshot){
-  const headers=[...snapshot.headers];const fields=enrichedFields;
+  const headers=[...new Set([...(snapshot.headers||[]),...[...snapshot.rows,...(snapshot.excluded||[])].flatMap(r=>Object.keys(r.original||{}))])];const fields=enrichedFields;
   const added=fields.map(f=>{let h='Encore · '+f;while(headers.includes(h))h+=' (enriched)';headers.push(h);return h;});
   const rows=snapshot.rows.map(r=>{const m=snapshot.meta?.[artistKey(r.artist)],excluded=m?.status==='excluded';const values=[r.artist,r.combined||'',r.venue,r.event||'',r.city,r.day?+r.day:'',r.month?+r.month:'',r.year?+r.year:'',r.date||'',r.datePrecision||(r.year?r.month?'month':'year':'unknown'),r.reviewStatus||'not reviewed',r.parseNotes||'',r.reviewNote||'',(r.questions||[]).join(' '),r.sourceRow??'',r.count,m?.name||'',excluded?'':m?.listeners??'',excluded?'':m?.playcount??'',excluded?'':m?.genres?.join('; ')||'',m?.source||'',m?.url||'',m?.mbid||'',m?.fetchedAt||'',m?.status||'not fetched',JSON.stringify(r.questions||[])];const out={...r.original};added.forEach((h,i)=>out[h]=values[i]);return out;});
   return {headers,rows,excluded:snapshot.excluded||[]};
+}
+
+export function enrichedCSV(snapshot){
+  const data=exportData(snapshot),field=f=>data.headers.findLast(h=>h.startsWith('Encore · '+f));
+  const excluded=data.excluded.map(r=>({...r.original,[field('Source row')]:r.sourceRow,[field('Times seen')]:0,[field('Venue/date review status')]:'not imported: '+r.reason}));
+  const cell=v=>'"'+String(v??'').replace(/^[=+@\-\t\r]/,"'$&").replace(/"/g,'""')+'"';
+  return data.headers.map(cell).join(',')+'\r\n'+[...data.rows,...excluded].map(r=>data.headers.map(h=>cell(r[h])).join(',')).join('\r\n');
 }
 
 // Recognise both the original artist-data export and the later venue/date export.

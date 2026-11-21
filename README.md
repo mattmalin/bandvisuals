@@ -31,3 +31,10 @@ Select an event to answer its specific questions. Confirm details, explicitly ke
 Use the regular spreadsheet upload and choose an Encore enriched XLSX or CSV. Encore recognises its own added columns and offers **Restore enriched archive**, bypassing inference and the initial review wizard. Saved canonical venues, cities, events, date precision, counts, review decisions, unknown fields, open questions and notes are restored alongside Last.fm listeners, play counts, tags, identity/source links, fetch timestamps and match decisions. Existing unanswered questions remain available through archive review. No Last.fm key or request is needed to reuse saved metadata.
 
 Both older artist-data-only exports and venue/date exports are recognised. Re-export writes a single current set of Encore columns while preserving original source columns. New plain rows added to an enriched workbook still get normal inference. A workbook’s Rows needing attention sheet is retained on restoration. Append imports retain current artist metadata unless the incoming file supplies a saved record for the same artist. Conflicting artist records within one file use the latest fetch timestamp (last row on ties). API keys are never included in exports.
+
+
+## Original data and festival defaults
+
+Excel and enriched CSV exports retain original source columns, including the combined location/date field and comments, alongside Encore columns. CSV includes nonimportable rows marked with a zero import count so restoring it keeps them in the attention list; Excel retains them in the attention worksheet. Source cell formatting and formulas are not preserved.
+
+Plain festival titles Reading YYYY / Reading YY map to venue/event Reading Festival, August and the title year. Benicassim, Benicasim and Benicàssim titles map to Benicasim Festival, July and the title year. Two-digit years use the chosen century. Exact days remain unknown. Dedicated mapped columns and saved enriched corrections take precedence over these user-specified defaults.
