@@ -5,7 +5,7 @@ async function readCached(db,user,alias){const row=await db.prepare('SELECT c.re
 async function putCached(db,user,record,name=''){
   const r=safeRecord(record,name),id=cacheIdentity(r,name);
   const old=await db.prepare('SELECT record FROM artist_cache WHERE user_id=? AND provider_id=?').bind(user,id).first();
-  if(old){const prior=JSON.parse(old.record);r.aliases=[...new Set([...(prior.aliases||[]),...r.aliases])];}
+  if(old){const prior=JSON.parse(old.record),aliases=[...new Set([...(prior.aliases||[]),...r.aliases])];if((Date.parse(prior.fetchedAt)||0)>(Date.parse(r.fetchedAt)||0)){const decision=['confirmed','excluded'].includes(r.status)?r.status:prior.status;Object.assign(r,prior,{status:decision});}r.aliases=aliases;}
   const stmts=[db.prepare('INSERT INTO artist_cache(user_id,provider_id,record,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id,provider_id) DO UPDATE SET record=excluded.record,updated_at=excluded.updated_at').bind(user,id,JSON.stringify(r),Date.now())];
   for(const alias of r.aliases)stmts.push(db.prepare('INSERT INTO artist_alias(user_id,alias,provider_id) VALUES(?,?,?) ON CONFLICT(user_id,alias) DO UPDATE SET provider_id=excluded.provider_id').bind(user,alias,id));
   await db.batch(stmts);return r;
@@ -43,7 +43,7 @@ export async function api(request,env){
         if(response.status===304&&old){const r=await putCached(db,user,{...old,checkedAt:attempt,nextRefreshAt:expiryFromHeaders(response.headers,data.days),lastAttemptAt:attempt,lastError:''},name);return json({record:r,cached:true});}
         if(!response.ok)throw Error('Last.fm request failed (HTTP '+response.status+').');
         if(/no-store/i.test(response.headers.get('cache-control')||''))throw Error('Last.fm marked this response as non-storable; saved values were retained.');
-        const value=await response.json();if(value.error)throw Error(String(value.message||'Last.fm artist lookup failed.'));
+        const value=await response.json();if(value.error){const failure=Error(String(value.message||'Last.fm artist lookup failed.'));failure.terminal=[4,10,26,29].includes(value.error);throw failure;}
         if(!value.artist)throw Error('Last.fm did not return an artist.');const a=value.artist;
         const r={name:a.name,listeners:a.stats?.listeners!=null?Number(a.stats.listeners):null,playcount:a.stats?.playcount!=null?Number(a.stats.playcount):null,genres:(a.tags?.tag||[]).map(t=>t.name),url:a.url,mbid:a.mbid||'',provider:'lastfm',source:'Last.fm',fetchedAt:attempt,checkedAt:attempt,nextRefreshAt:expiryFromHeaders(response.headers,Math.min(365,Math.max(1,+data.days||30))),status:old?.status==='confirmed'&&old.name===a.name?'confirmed':'unreviewed',aliases:[alias],lastAttemptAt:attempt,lastError:'',etag:response.headers.get('etag')||''};
         return json({record:await putCached(db,user,r,name),cached:false});
@@ -51,8 +51,8 @@ export async function api(request,env){
         // Preserve the entire previous successful record on timeouts, missing artists,
         // API-key errors and upstream failures. Never replace it with empty statistics.
         const message=error.name==='TimeoutError'?'Last.fm timed out.':String(error.message);
-        if(old){const record=await putCached(db,user,{...old,lastAttemptAt:attempt,lastError:message},name);return json({record,error:message,retained:true});}
-        return json({error:message},502);
+        if(old){const record=await putCached(db,user,{...old,lastAttemptAt:attempt,lastError:message},name);return json({record,error:message,retained:true,terminal:!!error.terminal});}
+        return json({error:message,terminal:!!error.terminal},502);
       }
     }
     return json({error:'Route not found.'},404);
