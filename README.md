@@ -49,3 +49,8 @@ Cache & backup opens JSON download/restore, sync state, conflict choices and a 7
 Artist data supports missing-only, outdated, selected and all refresh modes, per-artist fetch timestamps, search/selection and pagination. Provider identities use MBIDs first, provider URLs next, and normalized names only as a fallback. Failed refreshes retain previous successful figures and timestamps. Response cache headers inform expiry, validators are used where available, and non-storable Last.fm responses are not cached. No Spotify API integration or Spotify snapshot archive is added.
 
 Run npm start for the SQLite-backed loopback preview. Its database file is ignored. Run npm test for storage isolation, conflicts, refresh failures, caching and backup checks. Run npm run build for the self-contained production Worker, which embeds the authored dist browser assets. Production output is dist/server/index.js. No dependency install is required.
+
+
+## Light and dark appearance
+
+The header has a keyboard-accessible Dark mode switch. Both appearances retain purple accents. The initial theme uses the system preference unless a device preference has been saved. Theme selection is also included in synced archive preferences and full JSON backups. Dialogs, review tables, cache controls and word-cloud colours adapt to dark mode; cloud SVG exports use the displayed cloud background. Festival artwork keeps its selected poster palette.
