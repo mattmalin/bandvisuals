@@ -38,3 +38,14 @@ Both older artist-data-only exports and venue/date exports are recognised. Re-ex
 Excel and enriched CSV exports retain original source columns, including the combined location/date field and comments, alongside Encore columns. CSV includes nonimportable rows marked with a zero import count so restoring it keeps them in the attention list; Excel retains them in the attention worksheet. Source cell formatting and formulas are not preserved.
 
 Plain festival titles Reading YYYY / Reading YY map to venue/event Reading Festival, August and the title year. Benicassim, Benicasim and Benicàssim titles map to Benicasim Festival, July and the title year. Two-digit years use the chosen century. Exact days remain unknown. Dedicated mapped columns and saved enriched corrections take precedence over these user-specified defaults.
+
+
+## Private database, IndexedDB and full backups
+
+The hosted Worker uses the Sites D1 binding DB. Migration drizzle/0000_cache.sql creates per-user archive, artist-cache and alias tables. Authentication uses the platform user header. Writes reject foreign origins. Archive revisions prevent silent overwrites by another device. The production build has no local-preview authentication shim.
+
+Cache & backup opens JSON download/restore, sync state, conflict choices and a 7/30/90/365-day refresh threshold. The full backup includes original source values, corrections, review questions and decisions, Last.fm cache, matching aliases, display preferences and refresh settings. API keys remain ephemeral and are excluded. Existing localStorage archives migrate to IndexedDB; cloud data is loaded after sign-in. IndexedDB is a device copy rather than the sole durable store. Data remains usable in an already-loaded page during outages; no offline app-shell download is promised.
+
+Artist data supports missing-only, outdated, selected and all refresh modes, per-artist fetch timestamps, search/selection and pagination. Provider identities use MBIDs first, provider URLs next, and normalized names only as a fallback. Failed refreshes retain previous successful figures and timestamps. Response cache headers inform expiry, validators are used where available, and non-storable Last.fm responses are not cached. No Spotify API integration or Spotify snapshot archive is added.
+
+Run npm start for the SQLite-backed loopback preview. Its database file is ignored. Run npm test for storage isolation, conflicts, refresh failures, caching and backup checks. Run npm run build for the self-contained production Worker, which embeds the authored dist browser assets. Production output is dist/server/index.js. No dependency install is required.
