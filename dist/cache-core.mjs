@@ -26,7 +26,7 @@ export function validateArchive(value){
   for(const m of Object.values(value.meta)){if(!m||typeof m!=='object'||Array.isArray(m)||m.genres!==undefined&&(!Array.isArray(m.genres)||m.genres.some(g=>typeof g!=='string')))throw Error('The archive contains invalid artist metadata.');for(const f of ['listeners','playcount'])if(m[f]!=null&&(!Number.isFinite(m[f])||m[f]<0))throw Error('The archive contains invalid artist statistics.');}
   return value;
 }
-const metadataFields=['name','listeners','playcount','genres','source','url','mbid','fetchedAt','checkedAt','nextRefreshAt','status','provider','providerId','aliases','lastAttemptAt','lastError','etag'];
+const metadataFields=['name','listeners','playcount','genres','source','url','mbid','fetchedAt','checkedAt','nextRefreshAt','status','provider','providerId','aliases','lastAttemptAt','lastError','etag','lookupName','lookupNames','matchMethod','matchedAt'];
 export function safeRecord(record,name=''){
   const result=Object.fromEntries(metadataFields.filter(k=>record[k]!==undefined).map(k=>[k,record[k]]));
   result.provider=record.provider||'lastfm';result.providerId=cacheIdentity(result,name);

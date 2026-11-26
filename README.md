@@ -54,3 +54,10 @@ Run npm start for the SQLite-backed loopback preview. Its database file is ignor
 ## Light and dark appearance
 
 The header has a keyboard-accessible Dark mode switch. Both appearances retain purple accents. The initial theme uses the system preference unless a device preference has been saved. Theme selection is also included in synced archive preferences and full JSON backups. Dialogs, review tables, cache controls and word-cloud colours adapt to dark mode; cloud SVG exports use the displayed cloud background. Festival artwork keeps its selected poster palette.
+
+
+## Manual Last.fm artist matching
+
+Artist data lists Find match for missing/unsuccessful metadata and Change match for existing profiles. The matching dialog keeps the original artist name visible and lets you edit a separate Last.fm lookup name. Save lookup name only requires no API key; the next missing-data fetch uses it. Search Last.fm requires the ephemeral key and returns up to ten candidate names, listener counts and source links. Use this match fetches the chosen profile and confirms the mapping. A failed selection leaves previous data intact.
+
+Original performance names, source Band values and comments remain unchanged. Confirmed mappings and lookup names are kept in the private database, IndexedDB, full JSON backups and enriched Excel/CSV columns. No schema migration or new credential storage is required. Search results do not change the archive until a lookup name is saved or a candidate is chosen. Similar names still require the user's review.

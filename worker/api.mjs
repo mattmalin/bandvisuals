@@ -5,7 +5,7 @@ async function readCached(db,user,alias){const row=await db.prepare('SELECT c.re
 async function putCached(db,user,record,name=''){
   const r=safeRecord(record,name),id=cacheIdentity(r,name);
   const old=await db.prepare('SELECT record FROM artist_cache WHERE user_id=? AND provider_id=?').bind(user,id).first();
-  if(old){const prior=JSON.parse(old.record),aliases=[...new Set([...(prior.aliases||[]),...r.aliases])];if((Date.parse(prior.fetchedAt)||0)>(Date.parse(r.fetchedAt)||0)){const decision=['confirmed','excluded'].includes(r.status)?r.status:prior.status;Object.assign(r,prior,{status:decision});}r.aliases=aliases;}
+  if(old){const prior=JSON.parse(old.record),aliases=[...new Set([...(prior.aliases||[]),...r.aliases])],lookupNames={...(prior.lookupNames||{}),...(r.lookupNames||{})};if((Date.parse(prior.fetchedAt)||0)>(Date.parse(r.fetchedAt)||0)){const decision=['confirmed','excluded'].includes(r.status)?r.status:prior.status;Object.assign(r,prior,{status:decision});}r.aliases=aliases;if(Object.keys(lookupNames).length)r.lookupNames=lookupNames;}
   const stmts=[db.prepare('INSERT INTO artist_cache(user_id,provider_id,record,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id,provider_id) DO UPDATE SET record=excluded.record,updated_at=excluded.updated_at').bind(user,id,JSON.stringify(r),Date.now())];
   for(const alias of r.aliases)stmts.push(db.prepare('INSERT INTO artist_alias(user_id,alias,provider_id) VALUES(?,?,?) ON CONFLICT(user_id,alias) DO UPDATE SET provider_id=excluded.provider_id').bind(user,alias,id));
   await db.batch(stmts);return r;
@@ -28,17 +28,26 @@ export async function api(request,env){
     }
     if(path==='/api/artists'&&request.method==='GET'){const found=await db.prepare('SELECT record FROM artist_cache WHERE user_id=?').bind(user).all();return json({records:found.results.map(r=>JSON.parse(r.record))});}
     if(path==='/api/artists'&&request.method==='PUT'){const data=await body(request,1000000);if(!Array.isArray(data.records)||data.records.length>100)return json({error:'Send at most 100 artist records.'},400);for(const r of data.records){if(r.source==='Last.fm')await putCached(db,user,r);}return json({saved:data.records.length});}
+    if(path==='/api/lastfm/search'&&request.method==='POST'){
+      const data=await body(request,10000),queryName=String(data.query||'').trim();
+      if(!queryName||queryName.length>300)return json({error:'Enter an artist name of up to 300 characters.'},400);
+      if(!/^[a-f\d]{32}$/i.test(String(data.apiKey||'')))return json({error:'Enter a valid Last.fm API key.'},400);
+      const query=new URLSearchParams({method:'artist.search',artist:queryName,api_key:data.apiKey,format:'json',limit:'10'});
+      try{const response=await fetch('https://ws.audioscrobbler.com/2.0/?'+query,{headers:{'User-Agent':'Encore/1.0 (personal live music archive)'},signal:AbortSignal.timeout(20000)});if(!response.ok)return json({error:'Last.fm search failed (HTTP '+response.status+').'},502);const value=await response.json();if(value.error)return json({error:String(value.message||'Last.fm search failed.')},400);const found=value.results?.artistmatches?.artist||[];const candidates=(Array.isArray(found)?found:[found]).slice(0,10).filter(a=>a&&typeof a.name==='string').map(a=>({name:a.name,url:typeof a.url==='string'?a.url:'',mbid:typeof a.mbid==='string'?a.mbid:'',listeners:a.listeners!=null&&Number.isFinite(+a.listeners)?+a.listeners:null}));return json({candidates});}catch{return json({error:'Last.fm search could not finish. Check your connection and try again.'},502);}
+    }
     if(path==='/api/lastfm'&&request.method==='POST'){
       const data=await body(request,10000),name=String(data.artist||'').trim(),alias=name.normalize('NFKC').replace(/\s+/g,' ').toLocaleLowerCase('en');
       if(!name||name.length>300)return json({error:'An artist name is required.'},400);
       const old=await readCached(db,user,alias),now=Date.now();
-      if(old&&old.status==='excluded')return json({record:old,cached:true});
-      if(old&&!data.force&&(Date.parse(old.nextRefreshAt)||0)>now)return json({record:old,cached:true});
+      const lookupName=String(data.lookupName||old?.lookupNames?.[alias]||old?.lookupName||name).trim();if(!lookupName||lookupName.length>300)return json({error:'Enter a lookup name of up to 300 characters.'},400);
+      const changed=!!data.bindMatch||lookupName!==(old?.lookupName||name);
+      if(old&&old.status==='excluded'&&!data.bindMatch&&!changed)return json({record:old,cached:true});
+      if(old&&!changed&&!data.force&&(Date.parse(old.nextRefreshAt)||0)>now)return json({record:old,cached:true});
       if(!/^[a-f\d]{32}$/i.test(String(data.apiKey||'')))return json({error:'Enter a valid Last.fm API key.'},400);
       const attempt=new Date().toISOString();
       try{
-        const query=new URLSearchParams({method:'artist.getinfo',artist:name,api_key:data.apiKey,format:'json',autocorrect:'0'});if(data.mbid)query.set('mbid',String(data.mbid));
-        const headers={'User-Agent':'Encore/1.0 (personal live music archive)'};if(old?.etag)headers['If-None-Match']=old.etag;
+        const query=new URLSearchParams({method:'artist.getinfo',artist:lookupName,api_key:data.apiKey,format:'json',autocorrect:'0'});if(data.mbid)query.set('mbid',String(data.mbid));
+        const headers={'User-Agent':'Encore/1.0 (personal live music archive)'};if(old?.etag&&!changed)headers['If-None-Match']=old.etag;
         const response=await fetch('https://ws.audioscrobbler.com/2.0/?'+query,{headers,signal:AbortSignal.timeout(20000)});
         if(response.status===304&&old){const r=await putCached(db,user,{...old,checkedAt:attempt,nextRefreshAt:expiryFromHeaders(response.headers,data.days),lastAttemptAt:attempt,lastError:''},name);return json({record:r,cached:true});}
         if(!response.ok)throw Error('Last.fm request failed (HTTP '+response.status+').');
@@ -46,6 +55,7 @@ export async function api(request,env){
         const value=await response.json();if(value.error){const failure=Error(String(value.message||'Last.fm artist lookup failed.'));failure.terminal=[4,10,26,29].includes(value.error);throw failure;}
         if(!value.artist)throw Error('Last.fm did not return an artist.');const a=value.artist;
         const r={name:a.name,listeners:a.stats?.listeners!=null?Number(a.stats.listeners):null,playcount:a.stats?.playcount!=null?Number(a.stats.playcount):null,genres:(a.tags?.tag||[]).map(t=>t.name),url:a.url,mbid:a.mbid||'',provider:'lastfm',source:'Last.fm',fetchedAt:attempt,checkedAt:attempt,nextRefreshAt:expiryFromHeaders(response.headers,Math.min(365,Math.max(1,+data.days||30))),status:old?.status==='confirmed'&&old.name===a.name?'confirmed':'unreviewed',aliases:[alias],lastAttemptAt:attempt,lastError:'',etag:response.headers.get('etag')||''};
+        r.lookupName=lookupName;r.lookupNames={...(old?.lookupNames||{}),[alias]:lookupName};r.matchMethod=data.bindMatch?'manual-search':old?.matchMethod||'name';r.matchedAt=data.bindMatch?attempt:old?.matchedAt||'';if(data.bindMatch)r.status='confirmed';
         return json({record:await putCached(db,user,r,name),cached:false});
       }catch(error){
         // Preserve the entire previous successful record on timeouts, missing artists,
