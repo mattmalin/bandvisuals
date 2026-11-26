@@ -61,3 +61,9 @@ The header has a keyboard-accessible Dark mode switch. Both appearances retain p
 Artist data lists Find match for missing/unsuccessful metadata and Change match for existing profiles. The matching dialog keeps the original artist name visible and lets you edit a separate Last.fm lookup name. Save lookup name only requires no API key; the next missing-data fetch uses it. Search Last.fm requires the ephemeral key and returns up to ten candidate names, listener counts and source links. Use this match fetches the chosen profile and confirms the mapping. A failed selection leaves previous data intact.
 
 Original performance names, source Band values and comments remain unchanged. Confirmed mappings and lookup names are kept in the private database, IndexedDB, full JSON backups and enriched Excel/CSV columns. No schema migration or new credential storage is required. Search results do not change the archive until a lookup name is saved or a candidate is chosen. Similar names still require the user's review.
+
+## Year in review
+
+Choose **Year in review** in the navigation and pick a year for a six-chapter story: performance totals, most-seen artists, first recorded appearances, monthly activity, venues and a closing lineup. Next/Previous, chapter progress buttons and arrow keys (when the story card is focused) navigate the story; it does not advance automatically. The year picker defaults to the latest dated year and remembers a chosen year with archive preferences. Genre, city, venue and repeat filters apply, and the final chapter links to the matching archive rows.
+
+Counts represent artist performances rather than unique concert dates. First appearances compare against the full dated archive; they do not establish a first-ever attendance. Unknown years are excluded from stories, unknown months are not plotted, and unavailable venue names remain omitted. Both light and dark themes and reduced motion are supported.
